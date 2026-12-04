@@ -3,7 +3,7 @@ name = "xmip-core-transport-mllp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-transport-mllp"
+repository = "https://github.com/xmip-io/xmip-core-transport-mllp"
 description = "MLLP transport: HL7 Minimal Lower Layer Protocol framing over TCP, one framed message is one Stream, the acknowledgement travels back on the same connection. A xmip-core-transport technology."
 publish.workspace = true
 
