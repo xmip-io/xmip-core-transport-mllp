@@ -68,7 +68,7 @@ use transport::serving::{Serving, Turn};
 #[cfg(feature = "default")]
 use transport::{
     ArrivalIdentity, Arrived, Configured, Directions, Pool, Pooled, Taken, Transport,
-    deadline::Within, pool::quiet, socket,
+    configured::Keeping, deadline::Within, pool::quiet, socket,
 };
 #[cfg(feature = "default")]
 use xcore::settings::Settings;
@@ -152,23 +152,13 @@ impl Configured for MllpTransport {
         Ok(Self::new(address))
     }
 
-    /// Each sender's turn on a Receive Location taking at most `turn`.
-    fn turning_within(mut self, turn: Duration) -> Self {
-        self.receiving = self.receiving.turning_within(turn);
-        self
-    }
-
-    /// Each caller's turn on a Receive Location counted on `clock`.
-    fn timed_by(mut self, clock: &std::sync::Arc<dyn xcore::Clock>) -> Self {
-        self.receiving = self.receiving.timed_by(clock);
-        self
-    }
-
     /// The listener every receive takes from, bound where a Receive
-    /// Location listens.
-    fn listening(&self) -> Result<Option<&str>> {
-        self.receiving.bound(|| self.bind()).map(Some)
-    }
+    /// Location listens, and each sender's turn on it.
+    const KEPT: Option<Keeping<Self>> = Some(Keeping {
+        kept: |me| &me.receiving,
+        kept_mut: |me| &mut me.receiving,
+        bind: Self::bind,
+    });
 }
 
 /// Read one MLLP frame: everything between `<VT>` and the `<FS><CR>` pair.
