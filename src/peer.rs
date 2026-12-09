@@ -23,6 +23,7 @@ use crate::{frame, read_frame};
 
 /// One sender's connection, kept between its frames, each read within its
 /// turn.
+#[derive(Debug)]
 pub struct Peer {
     reader: BufReader<Within>,
     writer: TcpStream,

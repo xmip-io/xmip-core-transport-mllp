@@ -82,7 +82,7 @@ const FS: u8 = 0x1C;
 pub const CR: u8 = 0x0D;
 
 #[cfg(feature = "default")]
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct MllpTransport {
     bind: String,
     read_timeout: Option<Duration>,
@@ -153,7 +153,7 @@ impl Configured for MllpTransport {
         self
     }
 
-    /// Each callers turn on a Receive Location counted on clock.
+    /// Each caller's turn on a Receive Location counted on `clock`.
     fn timed_by(mut self, clock: &std::sync::Arc<dyn xcore::Clock>) -> Self {
         self.receiving = self.receiving.timed_by(clock);
         self
