@@ -413,9 +413,9 @@ mod tests {
 
     #[test]
     fn mllp_declares_its_settings_and_reads_through_them() {
-        use xcore::settings::{Applies, Given};
-        assert_eq!(MllpTransport::SETTINGS.problems(), [] as [String; 0]);
-        let given = [("timeout".to_string(), Given::Text("30s".to_string()))];
+        use xcore::settings::{Applies, Given, given};
+        MllpTransport::SETTINGS.assert_sound();
+        let given = [given("timeout", "30s")];
         let built = MllpTransport::open("0.0.0.0:2575", Applies::Receive, &given).expect("built");
         assert_eq!(built.bind, "0.0.0.0:2575");
         assert_eq!(built.read_timeout, Some(Duration::from_secs(30)));
