@@ -79,7 +79,7 @@ impl Peer {
             ))
         });
         let arrived = Arrived::whole(format!("mllp://{}", self.from), message, acknowledgement)
-            .from_peer(self.from);
+            .observing_peer(self.from);
         Ok(Turn::Taken(arrived))
     }
 }

@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+// A Party's bytes are read with checked arithmetic and checked indexing.
+#![warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
 //! Streams that arrive framed by MLLP over a TCP connection. One framed
 //! message is one Stream.
@@ -190,8 +192,8 @@ pub fn read_frame(reader: &mut impl BufRead) -> Result<Vec<u8>> {
         if read == 0 || message.last() != Some(&CR) {
             return Err(protocol_error("a connection that closed inside a message"));
         }
-        if message.ends_with(&[FS, CR]) {
-            message.truncate(message.len() - 2);
+        if let Some(length) = message.strip_suffix(&[FS, CR]).map(<[u8]>::len) {
+            message.truncate(length);
             return Ok(message);
         }
     }
@@ -201,12 +203,7 @@ pub fn read_frame(reader: &mut impl BufRead) -> Result<Vec<u8>> {
 #[cfg(feature = "default")]
 #[must_use]
 pub fn frame(message: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(message.len() + 3);
-    out.push(VT);
-    out.extend_from_slice(message);
-    out.push(FS);
-    out.push(CR);
-    out
+    [[VT].as_slice(), message, &[FS, CR]].concat()
 }
 
 #[cfg(feature = "default")]
@@ -273,14 +270,13 @@ impl Transport for MllpTransport {
 fn refusal(answer: &[u8]) -> Option<TransportError> {
     let text = String::from_utf8_lossy(answer);
     let message = hl7_v2::er7::Message::parse(&text).ok()?;
-    let said = format!(
-        "the receiver answered {}: {}",
-        message.field("MSA", 1),
-        message.field("MSA", 3)
-    );
-    match message.field("MSA", 1) {
-        "AR" | "CR" => Some(TransportError::retryable(said)),
-        "AE" | "CE" => Some(TransportError::permanent(said)),
+    // Said only where it is a refusal: an accepted message, the most
+    // frequent answer, is not written into a text no one reads.
+    let code = message.field("MSA", 1);
+    let said = || format!("the receiver answered {code}: {}", message.field("MSA", 3));
+    match code {
+        "AR" | "CR" => Some(TransportError::retryable(said())),
+        "AE" | "CE" => Some(TransportError::permanent(said())),
         _ => None,
     }
 }
@@ -455,8 +451,8 @@ mod tests {
     #[test]
     fn a_frame_round_trips_and_a_bad_one_is_refused() {
         let framed = frame(b"MSH|^~\\&|A|B");
-        assert_eq!(framed[0], VT);
-        assert_eq!(&framed[framed.len() - 2..], &[FS, CR]);
+        assert_eq!(framed.first(), Some(&VT));
+        assert!(framed.ends_with(&[FS, CR]), "{framed:?}");
         let mut reader = BufReader::new(framed.as_slice());
         assert_eq!(read_frame(&mut reader).expect("frame"), b"MSH|^~\\&|A|B");
         assert!(read_frame(&mut BufReader::new(&b"MSH|no start"[..])).is_err());
