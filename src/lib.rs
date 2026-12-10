@@ -1,4 +1,9 @@
 #![forbid(unsafe_code)]
+// A Party's bytes are read with checked arithmetic and checked indexing.
+#![cfg_attr(
+    not(test),
+    warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)
+)]
 
 //! Streams that arrive framed by MLLP over a TCP connection. One framed
 //! message is one Stream.
@@ -63,7 +68,7 @@ use transport::serving::{Serving, Turn};
 #[cfg(feature = "default")]
 use transport::{
     ArrivalIdentity, Arrived, Configured, Directions, Pool, Pooled, Taken, Transport,
-    deadline::Within, pool::quiet, socket,
+    configured::Keeping, deadline::Within, pool::quiet, socket,
 };
 #[cfg(feature = "default")]
 use xcore::settings::Settings;
@@ -82,7 +87,7 @@ const FS: u8 = 0x1C;
 pub const CR: u8 = 0x0D;
 
 #[cfg(feature = "default")]
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct MllpTransport {
     bind: String,
     read_timeout: Option<Duration>,
@@ -147,23 +152,13 @@ impl Configured for MllpTransport {
         Ok(Self::new(address))
     }
 
-    /// Each sender's turn on a Receive Location taking at most `turn`.
-    fn turning_within(mut self, turn: Duration) -> Self {
-        self.receiving = self.receiving.turning_within(turn);
-        self
-    }
-
-    /// Each callers turn on a Receive Location counted on clock.
-    fn timed_by(mut self, clock: &std::sync::Arc<dyn xcore::Clock>) -> Self {
-        self.receiving = self.receiving.timed_by(clock);
-        self
-    }
-
     /// The listener every receive takes from, bound where a Receive
-    /// Location listens.
-    fn listening(&self) -> Result<Option<&str>> {
-        self.receiving.bound(|| self.bind()).map(Some)
-    }
+    /// Location listens, and each sender's turn on it.
+    const KEPT: Option<Keeping<Self>> = Some(Keeping {
+        kept: |me| &me.receiving,
+        kept_mut: |me| &mut me.receiving,
+        bind: Self::bind,
+    });
 }
 
 /// Read one MLLP frame: everything between `<VT>` and the `<FS><CR>` pair.
@@ -190,8 +185,8 @@ pub fn read_frame(reader: &mut impl BufRead) -> Result<Vec<u8>> {
         if read == 0 || message.last() != Some(&CR) {
             return Err(protocol_error("a connection that closed inside a message"));
         }
-        if message.ends_with(&[FS, CR]) {
-            message.truncate(message.len() - 2);
+        if let Some(length) = message.strip_suffix(&[FS, CR]).map(<[u8]>::len) {
+            message.truncate(length);
             return Ok(message);
         }
     }
@@ -201,12 +196,7 @@ pub fn read_frame(reader: &mut impl BufRead) -> Result<Vec<u8>> {
 #[cfg(feature = "default")]
 #[must_use]
 pub fn frame(message: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(message.len() + 3);
-    out.push(VT);
-    out.extend_from_slice(message);
-    out.push(FS);
-    out.push(CR);
-    out
+    [[VT].as_slice(), message, &[FS, CR]].concat()
 }
 
 #[cfg(feature = "default")]
@@ -273,14 +263,13 @@ impl Transport for MllpTransport {
 fn refusal(answer: &[u8]) -> Option<TransportError> {
     let text = String::from_utf8_lossy(answer);
     let message = hl7_v2::er7::Message::parse(&text).ok()?;
-    let said = format!(
-        "the receiver answered {}: {}",
-        message.field("MSA", 1),
-        message.field("MSA", 3)
-    );
-    match message.field("MSA", 1) {
-        "AR" | "CR" => Some(TransportError::retryable(said)),
-        "AE" | "CE" => Some(TransportError::permanent(said)),
+    // Said only where it is a refusal: an accepted message, the most
+    // frequent answer, is not written into a text no one reads.
+    let code = message.field("MSA", 1);
+    let said = || format!("the receiver answered {code}: {}", message.field("MSA", 3));
+    match code {
+        "AR" | "CR" => Some(TransportError::retryable(said())),
+        "AE" | "CE" => Some(TransportError::permanent(said())),
         _ => None,
     }
 }
@@ -455,8 +444,8 @@ mod tests {
     #[test]
     fn a_frame_round_trips_and_a_bad_one_is_refused() {
         let framed = frame(b"MSH|^~\\&|A|B");
-        assert_eq!(framed[0], VT);
-        assert_eq!(&framed[framed.len() - 2..], &[FS, CR]);
+        assert_eq!(framed.first(), Some(&VT));
+        assert!(framed.ends_with(&[FS, CR]), "{framed:?}");
         let mut reader = BufReader::new(framed.as_slice());
         assert_eq!(read_frame(&mut reader).expect("frame"), b"MSH|^~\\&|A|B");
         assert!(read_frame(&mut BufReader::new(&b"MSH|no start"[..])).is_err());

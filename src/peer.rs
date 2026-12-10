@@ -23,6 +23,7 @@ use crate::{frame, read_frame};
 
 /// One sender's connection, kept between its frames, each read within its
 /// turn.
+#[derive(Debug)]
 pub struct Peer {
     reader: BufReader<Within>,
     writer: TcpStream,
@@ -78,7 +79,7 @@ impl Peer {
             ))
         });
         let arrived = Arrived::whole(format!("mllp://{}", self.from), message, acknowledgement)
-            .from_peer(self.from);
+            .observing_peer(self.from);
         Ok(Turn::Taken(arrived))
     }
 }
