@@ -242,6 +242,10 @@ impl Transport for MllpTransport {
         )
     }
 
+    fn taking(&self) -> transport::Taking {
+        transport::Taking::Whole("a frame is read to its end bytes before it is handed over")
+    }
+
     /// Send one framed message on the connection kept to `target`, or a new
     /// one, and read the framed acknowledgement. An `AR` or `CR` (rejected,
     /// send again) fails the send as retryable; an `AE` or `CE` (the content
